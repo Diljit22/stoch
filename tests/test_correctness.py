@@ -90,6 +90,64 @@ def test_euler_maruyama_ornstein_uhlenbeck_finite_shape():
     assert np.isfinite(paths).all()
 
 
+def test_euler_maruyama_ornstein_uhlenbeck_moments():
+    kappa, theta, sigma, x0, T = 1.5, 0.1, 0.3, 0.0, 1.0
+    grid = TimeGrid(start=0.0, end=T)
+
+    def drift(t, x):
+        return kappa * (theta - x)
+
+    def diffusion(t, x):
+        return sigma * np.ones_like(x)
+
+    sde = SDE(drift=drift, diffusion=diffusion, x0=np.array([x0]), grid=grid)
+    _, paths = SDESolver(sde, seed=9).euler_maruyama(num_paths=20_000, steps=400)
+    terminal = paths[:, -1, 0]
+    expected_mean = theta + (x0 - theta) * np.exp(-kappa * T)
+    expected_var = (sigma**2) / (2.0 * kappa) * (1.0 - np.exp(-2.0 * kappa * T))
+    assert abs(float(np.mean(terminal)) - expected_mean) < 0.01
+    assert abs(float(np.var(terminal, ddof=1)) - expected_var) / expected_var < 0.08
+
+
+def test_milstein_is_closer_than_euler_on_gbm():
+    s0, mu, sigma, T = 100.0, 0.05, 0.2, 1.0
+    steps, num_paths = 32, 4000
+    grid = TimeGrid(start=0.0, end=T)
+    sde = SDE(
+        drift=lambda t, x: mu * x,
+        diffusion=lambda t, x: sigma * x,
+        x0=np.array([s0]),
+        grid=grid,
+    )
+
+    class CaptureRNG:
+        def __init__(self, inner):
+            self.inner = inner
+            self.z = None
+
+        def normal(self, size=None):
+            self.z = self.inner.normal(size=size)
+            return self.z
+
+        def __getattr__(self, name):
+            return getattr(self.inner, name)
+
+    def strong_rmse(method_name: str) -> float:
+        solver = SDESolver(sde, seed=1)
+        capture = CaptureRNG(solver.rng)
+        solver.rng = capture
+        _, paths = getattr(solver, method_name)(num_paths, steps)
+        dt = T / steps
+        w_t = capture.z[:, :, 0].sum(axis=1) * np.sqrt(dt)
+        exact = s0 * np.exp((mu - 0.5 * sigma**2) * T + sigma * w_t)
+        return float(np.sqrt(np.mean((paths[:, -1, 0] - exact) ** 2)))
+
+    euler_rmse = strong_rmse("euler_maruyama")
+    milstein_rmse = strong_rmse("milstein")
+    assert milstein_rmse < euler_rmse
+    assert milstein_rmse < 0.1
+
+
 def test_brownian_bridge_split_preserves_coarse_increment():
     dw = np.array([[0.4, -0.2], [0.1, 0.3]])
     z = np.array([[1.0, -0.5], [0.25, 0.75]])
