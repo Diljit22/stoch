@@ -158,6 +158,29 @@ print(f"Fourier COS European Call Price: {call_price:.5f}")
 
 ---
 
+## Validation
+
+Measured on the current tree with the seeds and path counts below. Monte Carlo rows are sampling results, not closed-form identities. The COS call matches the Black-Scholes value `10.45058357`. Reprint the Monte Carlo rows by running the same constructors with those seeds.
+
+| Check | Setup | Reference | Measured | Abs. error |
+| --- | --- | ---: | ---: | ---: |
+| BM variance at `t=1` | 20,000 paths, `steps=1`, seed 42 | 1 | 1.009483 | 0.009483 |
+| GBM terminal mean | `S0=100`, `mu=0.05`, `T=1`, 40,000 paths, seed 42 | 105.127110 | 105.240221 | 0.113112 |
+| OU terminal mean | `kappa=1.5`, `theta=0.1`, `x0=0`, 20,000 paths, 400 steps, seed 9 | 0.077687 | 0.079441 | 0.001754 |
+| OU terminal variance | same OU run | 0.028506 | 0.028877 | 0.000371 |
+| Merton risk-neutral mean | `r=0.05`, 50,000 paths, seed 5 | 105.127110 | 105.266464 | 0.139354 |
+| fBM variance at `t=1` | `H=0.7`, 4,000 paths, 64 steps, seed 21 | 1 | 0.975434 | 0.024566 |
+| COS European call | `S=K=100`, `r=0.05`, `T=1`, `vol=0.2` | 10.450584 | 10.450584 | 0.000000 |
+| Euler strong RMSE on GBM | 4,000 paths, 32 steps, seed 1, same Brownian path | exact terminal | 0.535829 | — |
+| Milstein strong RMSE on GBM | same paths and seed | exact terminal | 0.037084 | — |
+| Malliavin call delta | 200,000 paths, seed 7 | 0.636831 | 0.636398 | 0.000433 |
+| Malliavin call gamma | same run | 0.018762 | 0.018693 | 0.000069 |
+| Ito of `log` GBM | symbolic | `mu - sigma^2/2`, diffusion `sigma` | exact | 0 |
+
+Milstein is closer to the exact GBM terminal value than Euler-Maruyama on the shared Brownian path. Ito's lemma on `log` of GBM returns drift `mu - 0.5 sigma^2` and diffusion `sigma`.
+
+---
+
 ## Tests
 
 ```bash
@@ -165,7 +188,7 @@ pip install -e ".[dev]"
 pytest
 ```
 
-The suite checks Brownian variance, the GBM terminal mean, Ito and Stratonovich identities, Doléans-Dade and Lamperti identities, the Black-Scholes COS call `10.45058`, Euler-Maruyama on Ornstein-Uhlenbeck, Milstein strong error on GBM, fractional Brownian motion moments, Brownian-bridge refinement of a rejected adaptive increment, and that the README examples print the lines above.
+The suite checks the validation table, Ito and Stratonovich identities, Doléans-Dade and Lamperti identities, Euler-Maruyama on Ornstein-Uhlenbeck, Brownian-bridge refinement of a rejected adaptive increment, and that the README examples print the lines above.
 
 ---
 
