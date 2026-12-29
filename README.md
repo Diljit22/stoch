@@ -13,9 +13,9 @@ It sits next to [optpricing](https://github.com/Diljit22/optpricing). This repos
 
 - **Time grids:** continuous intervals and discrete event schedules.
 - **Path simulators:** Brownian motion (with correlation), geometric Brownian motion, fractional Brownian motion, Gamma, Variance Gamma, compound Poisson, and Merton jump-diffusion. Uniform-grid fractional Brownian motion uses Davies-Harte; non-uniform grids use Cholesky. Continuous models and the Gaussian-jump models are vectorized over paths and steps.
-- **SDE solvers:** Euler-Maruyama, Milstein, and Platen RK 1.0. An adaptive stepper refines a rejected Brownian increment with a Brownian bridge.
+- **SDE solvers:** Euler-Maruyama, Milstein, and Platen RK 1.0. An adaptive stepper refines a rejected Brownian increment with a Brownian bridge, including matrix diffusion.
 - **Boundary maps:** `boundary="reflect"` applies `abs()`. `boundary="absorb"` clips at zero and holds a hit path at zero.
-- **Symbolic calculus:** Ito's lemma, the infinitesimal generator, Ito-Stratonovich conversion, Girsanov transforms, the Doléans-Dade exponential, Lamperti transforms, Fokker-Planck, and Feynman-Kac. The Doléans-Dade map returns the closed system `(X, Y)` with `dY = Y dX`. Lamperti rewrites the transformed drift in the new state `Y`.
+- **Symbolic calculus:** Ito's lemma, the infinitesimal generator, Ito-Stratonovich conversion, Girsanov transforms, the Doléans-Dade exponential, Lamperti transforms, Fokker-Planck, and Feynman-Kac. The Doléans-Dade map returns the closed system `(X, Y)` with `dY = Y dX`. Ito and Lamperti rewrite coefficients in the new state when the map inverts; otherwise Ito keeps the joint `(X, Y)` system.
 - **Optional GPU solver:** `TorchSDESolver` is available after `pip install 'stochcalc[gpu]'`.
 - **Small COS helper:** a Fang-Oosterlee expansion that takes the characteristic function and the cumulants from the caller. Use `optpricing` for pricing work.
 
