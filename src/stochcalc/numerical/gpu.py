@@ -32,13 +32,13 @@ class TorchSDESolver:
         if seed is not None:
             torch.manual_seed(seed)
 
-        if isinstance(x0, torch.Tensor):
-            self.x0 = x0.clone().detach().to(dtype=torch.float32, device=self.device)
-        else:
-            self.x0 = torch.tensor(x0, dtype=torch.float32, device=self.device)
+        x0_tensor = torch.as_tensor(x0, dtype=torch.float32, device=self.device).reshape(-1)
+        if x0_tensor.numel() == 0:
+            raise ValueError("x0 must contain at least one state component.")
+        self.x0 = x0_tensor.clone().detach()
 
         self.t_span = t_span
-        self.dims = len(self.x0)
+        self.dims = int(self.x0.numel())
 
     def solve_euler_maruyama(
         self,
