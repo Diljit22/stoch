@@ -38,7 +38,8 @@ def symbolic_ito(f: Union[sp.Expr, List[sp.Expr]],
         drift=drift_output,
         diffusion=diff_output,
         time_var=sde.t,
-        wiener_vars=list(sde.dW)
+        wiener_vars=list(sde.dW),
+        calculus="ito",
     )
 
 def infinitesimal_generator(f: sp.Expr, 
@@ -87,7 +88,8 @@ def doleans_dade_exponential(sde: SymbolicSDE) -> SymbolicSDE:
         drift=new_drift,
         diffusion=new_diffusion,
         time_var=sde.t,
-        wiener_vars=list(sde.dW)
+        wiener_vars=list(sde.dW),
+        calculus=sde.calculus,
     )
 
 def girsanov_transform(sde: SymbolicSDE, market_price_of_risk: List[sp.Expr]) -> SymbolicSDE:
@@ -101,7 +103,8 @@ def girsanov_transform(sde: SymbolicSDE, market_price_of_risk: List[sp.Expr]) ->
         drift=list(new_drift),
         diffusion=[list(sde.b[i, :]) for i in range(sde.dims)],
         time_var=sde.t,
-        wiener_vars=wiener_Q
+        wiener_vars=wiener_Q,
+        calculus=sde.calculus,
     )
 
 def stratonovich_to_ito(sde: SymbolicSDE) -> SymbolicSDE:
@@ -118,7 +121,8 @@ def stratonovich_to_ito(sde: SymbolicSDE) -> SymbolicSDE:
         drift=new_drift,
         diffusion=[list(sde.b[i, :]) for i in range(sde.dims)],
         time_var=sde.t,
-        wiener_vars=list(sde.dW)
+        wiener_vars=list(sde.dW),
+        calculus="ito",
     )
 
 def ito_to_stratonovich(sde: SymbolicSDE) -> SymbolicSDE:
@@ -135,7 +139,8 @@ def ito_to_stratonovich(sde: SymbolicSDE) -> SymbolicSDE:
         drift=new_drift,
         diffusion=[list(sde.b[i, :]) for i in range(sde.dims)],
         time_var=sde.t,
-        wiener_vars=list(sde.dW)
+        wiener_vars=list(sde.dW),
+        calculus="stratonovich",
     )
 
 def girsanov_density_process(sde: SymbolicSDE, market_price_of_risk: List[sp.Expr]) -> SymbolicSDE:
@@ -152,5 +157,6 @@ def girsanov_density_process(sde: SymbolicSDE, market_price_of_risk: List[sp.Exp
         drift=new_drift,
         diffusion=new_diffusion,
         time_var=sde.t,
-        wiener_vars=list(sde.dW)
+        wiener_vars=list(sde.dW),
+        calculus="ito",
     )

@@ -47,6 +47,8 @@ def test_stratonovich_conversions():
     # Converting it back should yield the original drift mu*x
     back_to_ito = stratonovich_to_ito(strato_sde)
     assert sp.simplify(back_to_ito.a[0] - mu * x) == 0
+    assert "o_dW_1" in str(strato_sde)
+    assert "dW_1" in str(back_to_ito)
 
 def test_girsanov_density(geometric_sde):
     theta = sp.Symbol('theta')

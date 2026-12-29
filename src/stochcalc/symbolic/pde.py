@@ -60,7 +60,8 @@ def lamperti_transform(sde: SymbolicSDE) -> SymbolicSDE:
         drift=[new_drift],
         diffusion=[[sp.Integer(1)]],
         time_var=sde.t,
-        wiener_vars=list(sde.dW)
+        wiener_vars=list(sde.dW),
+        calculus="ito",
     )
     transformed_sde.transformation_expr = F
     return transformed_sde
