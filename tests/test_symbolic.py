@@ -27,6 +27,37 @@ def test_ito_transformation(geometric_sde):
     # d(log(X)) = (mu - 0.5 * sigma^2)*dt + sigma * dW
     assert sp.simplify(transformed.a[0] - (sp.Symbol('mu') - 0.5 * sp.Symbol('sigma')**2)) == 0
     assert transformed.b[0, 0] == sp.Symbol('sigma')
+    assert not transformed.a[0].has(x)
+    assert list(transformed.x) == [sp.Symbol("Y_1")]
+
+
+def test_ito_square_gbm_is_written_in_y(geometric_sde):
+    x = sp.Symbol("x")
+    mu, sigma = sp.symbols("mu sigma")
+    transformed = symbolic_ito(x**2, [x], geometric_sde)
+    y = sp.Symbol("Y_1")
+    # d(X^2) = (2 mu + sigma^2) X^2 dt + 2 sigma X^2 dW
+    assert list(transformed.x) == [y]
+    assert not transformed.a[0].has(x)
+    assert sp.simplify(transformed.a[0] - (2 * mu + sigma**2) * y) == 0
+    assert sp.simplify(transformed.b[0, 0] - 2 * sigma * y) == 0
+
+
+def test_ito_product_of_independent_bms_keeps_closed_system():
+    x1, x2, t = sp.symbols("x1 x2 t")
+    sde = SymbolicSDE(
+        state_vars=[x1, x2],
+        drift=[0, 0],
+        diffusion=[[1, 0], [0, 1]],
+        time_var=t,
+    )
+    transformed = symbolic_ito(x1 * x2, [x1, x2], sde)
+    y = sp.Symbol("Y_1")
+    # Inversion of Y = x1 x2 is not unique, so the joint system is returned.
+    assert list(transformed.x) == [x1, x2, y]
+    assert transformed.a[2] == 0
+    assert sp.simplify(transformed.b[2, 0] - x2) == 0
+    assert sp.simplify(transformed.b[2, 1] - x1) == 0
 
 def test_infinitesimal_generator(geometric_sde):
     x = sp.Symbol('x')
@@ -75,7 +106,10 @@ def test_doleans_dade_brownian_motion_is_driftless():
     assert sp.simplify(system.b[1, 0] - y) == 0
 
     ordinary = symbolic_ito(sp.exp(x), [x], bm)
-    assert sp.simplify(ordinary.a[0] - sp.Rational(1, 2) * sp.exp(x)) == 0
+    # Ordinary exponential of BM: dY = (1/2) Y dt + Y dW, with Y = exp(x).
+    assert list(ordinary.x) == [y]
+    assert sp.simplify(ordinary.a[0] - sp.Rational(1, 2) * y) == 0
+    assert sp.simplify(ordinary.b[0, 0] - y) == 0
 
 
 def test_doleans_dade_gbm_keeps_closed_coefficients(geometric_sde):

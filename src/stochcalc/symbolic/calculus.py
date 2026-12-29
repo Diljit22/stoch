@@ -31,8 +31,40 @@ def symbolic_ito(f: Union[sp.Expr, List[sp.Expr]],
         
         total_diff = sp.simplify(grad * sde.b)
         diff_output.append(list(total_diff))
-        
+
     transformed_vars = [sp.Symbol(f"Y_{i+1}") for i in range(out_dims)]
+    coefficients = list(drift_output) + [coeff for row in diff_output for coeff in row]
+    depends_on_x = any(sp.sympify(coeff).has(*list(sde.x)) for coeff in coefficients)
+
+    if depends_on_x and out_dims == 1 and sde.dims == 1:
+        inverse_maps = sp.solve(sp.Eq(F_mapped[0], transformed_vars[0]), sde.x[0])
+        if inverse_maps:
+            x_of_y = inverse_maps[0]
+            if len(inverse_maps) > 1:
+                positive_maps = [sol for sol in inverse_maps if sol.is_positive]
+                if positive_maps:
+                    x_of_y = positive_maps[0]
+            drift_output = [sp.simplify(drift_output[0].subs(sde.x[0], x_of_y))]
+            diff_output = [[sp.simplify(coeff.subs(sde.x[0], x_of_y)) for coeff in diff_output[0]]]
+            depends_on_x = any(
+                sp.sympify(coeff).has(sde.x[0])
+                for coeff in [drift_output[0], *diff_output[0]]
+            )
+
+    if depends_on_x:
+        # Keep the original state so the transformed SDE stays closed.
+        return SymbolicSDE(
+            state_vars=list(sde.x) + transformed_vars,
+            drift=[sde.a[i] for i in range(sde.dims)] + drift_output,
+            diffusion=(
+                [[sde.b[i, j] for j in range(sde.noise_dims)] for i in range(sde.dims)]
+                + diff_output
+            ),
+            time_var=sde.t,
+            wiener_vars=list(sde.dW),
+            calculus="ito",
+        )
+
     return SymbolicSDE(
         state_vars=transformed_vars,
         drift=drift_output,
