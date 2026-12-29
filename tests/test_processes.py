@@ -11,7 +11,7 @@ def test_grid():
     return TimeGrid(start=0.0, end=1.0)
 
 def test_brownian_motion(test_grid):
-    bm = BrownianMotion(grid=test_grid, dims=2)
+    bm = BrownianMotion(grid=test_grid, dims=2, seed=1)
     times, paths = bm.simulate_paths(num_paths=5, steps=10)
     assert paths.shape == (5, 11, 2)
     assert np.all(paths[:, 0, :] == 0.0)
