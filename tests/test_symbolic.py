@@ -126,6 +126,19 @@ def test_doleans_dade_gbm_keeps_closed_coefficients(geometric_sde):
     assert system.a[1].has(y)
 
 
+def test_doleans_dade_avoids_state_name_collision():
+    y, t = sp.symbols("Y_1 t")
+    sde = SymbolicSDE(state_vars=[y], drift=[0], diffusion=[[1]], time_var=t)
+    system = doleans_dade_exponential(sde)
+    names = [str(var) for var in system.x]
+    assert names[0] == "Y_1"
+    assert names[1] != "Y_1"
+    assert len(set(names)) == 2
+    exp_state = system.x[1]
+    assert system.a[1] == 0
+    assert sp.simplify(system.b[1, 0] - exp_state) == 0
+
+
 def test_lamperti_gbm_drift_is_constant():
     x, t = sp.symbols("x t")
     mu, sigma = sp.symbols("mu sigma", positive=True)
@@ -151,5 +164,23 @@ def test_lamperti_ou_drift_is_written_in_y():
     y = sp.Symbol("Y_1")
     expected = theta * (mean - sigma * y) / sigma
     assert not transformed.a[0].has(x)
+    assert sp.simplify(transformed.a[0] - expected) == 0
+    assert transformed.b[0, 0] == 1
+
+
+def test_lamperti_cir_drift_uses_positive_y():
+    x, t = sp.symbols("x t", positive=True)
+    kappa, mean, sigma = sp.symbols("kappa m sigma", positive=True)
+    cir = SymbolicSDE(
+        state_vars=[x],
+        drift=[kappa * (mean - x)],
+        diffusion=[[sigma * sp.sqrt(x)]],
+        time_var=t,
+    )
+    transformed = lamperti_transform(cir)
+    y = sp.Symbol("Y_1")
+    expected = -y * kappa / 2 + 2 * kappa * mean / (y * sigma**2) - sp.Rational(1, 2) / y
+    assert not transformed.a[0].has(x)
+    assert "sqrt(Y_1**2)" not in str(transformed.a[0])
     assert sp.simplify(transformed.a[0] - expected) == 0
     assert transformed.b[0, 0] == 1

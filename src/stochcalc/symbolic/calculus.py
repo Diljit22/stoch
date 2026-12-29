@@ -112,7 +112,13 @@ def doleans_dade_exponential(sde: SymbolicSDE) -> SymbolicSDE:
     the SDE of ``exp(W_t - t/2)``. The ordinary exponential ``exp(W_t)``
     has an extra ``(1/2) Y dt`` term and is ``symbolic_ito(exp(x), ...)``.
     """
-    y_vars = [sp.Symbol(f"Y_{i+1}") for i in range(sde.dims)]
+    existing = {str(var) for var in sde.x}
+    prefix = "Y"
+    if any(f"Y_{i+1}" in existing for i in range(sde.dims)):
+        prefix = "E"
+    if any(f"{prefix}_{i+1}" in existing for i in range(sde.dims)):
+        prefix = "Exp"
+    y_vars = [sp.Symbol(f"{prefix}_{i+1}") for i in range(sde.dims)]
     new_drift = [sde.a[i] for i in range(sde.dims)]
     new_diffusion = [[sde.b[i, j] for j in range(sde.noise_dims)] for i in range(sde.dims)]
 
