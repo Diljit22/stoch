@@ -65,6 +65,8 @@ def lamperti_transform(sde: SymbolicSDE) -> SymbolicSDE:
             x_of_y = positive_maps[0]
 
     new_drift = sp.simplify(drift_in_x.subs(x_var, x_of_y))
+    if x_var.is_positive is True:
+        new_drift = sp.simplify(sp.powdenest(new_drift, force=True))
     if new_drift.has(x_var):
         raise ValueError("Lamperti drift still depends on the original state x.")
 
