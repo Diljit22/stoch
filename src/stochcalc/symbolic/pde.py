@@ -51,10 +51,23 @@ def lamperti_transform(sde: SymbolicSDE) -> SymbolicSDE:
     F = sp.integrate(1 / b_expr, x_var)
     dF_dt = sp.diff(F, sde.t)
     db_dx = sp.diff(b_expr, x_var)
-    
-    new_drift = sp.simplify(dF_dt + (a_expr / b_expr) - 0.5 * db_dx)
-    y_var = sp.Symbol('Y_1')
-    
+
+    drift_in_x = sp.simplify(dF_dt + (a_expr / b_expr) - 0.5 * db_dx)
+    y_var = sp.Symbol("Y_1")
+    inverse_maps = sp.solve(sp.Eq(F, y_var), x_var)
+    if not inverse_maps:
+        raise ValueError("Could not invert the Lamperti map Y = F(x).")
+
+    x_of_y = inverse_maps[0]
+    if len(inverse_maps) > 1:
+        positive_maps = [sol for sol in inverse_maps if sol.is_positive]
+        if positive_maps:
+            x_of_y = positive_maps[0]
+
+    new_drift = sp.simplify(drift_in_x.subs(x_var, x_of_y))
+    if new_drift.has(x_var):
+        raise ValueError("Lamperti drift still depends on the original state x.")
+
     transformed_sde = SymbolicSDE(
         state_vars=[y_var],
         drift=[new_drift],
@@ -64,4 +77,5 @@ def lamperti_transform(sde: SymbolicSDE) -> SymbolicSDE:
         calculus="ito",
     )
     transformed_sde.transformation_expr = F
+    transformed_sde.inverse_expr = x_of_y
     return transformed_sde

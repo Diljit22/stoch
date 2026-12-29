@@ -5,6 +5,7 @@ from stochcalc import (
     quadratic_covariation, stochastic_product_rule, 
     stratonovich_to_ito, ito_to_stratonovich, girsanov_density_process,
     doleans_dade_exponential,
+    lamperti_transform,
 )
 
 @pytest.fixture
@@ -87,4 +88,34 @@ def test_doleans_dade_gbm_keeps_closed_coefficients(geometric_sde):
     assert sp.simplify(system.a[0] - mu * x) == 0
     assert sp.simplify(system.a[1] - y * mu * x) == 0
     assert sp.simplify(system.b[1, 0] - y * sigma * x) == 0
-    assert not system.a[1].has(y) or system.a[1].has(x)
+    assert system.a[1].has(x)
+    assert system.a[1].has(y)
+
+
+def test_lamperti_gbm_drift_is_constant():
+    x, t = sp.symbols("x t")
+    mu, sigma = sp.symbols("mu sigma", positive=True)
+    gbm = SymbolicSDE(state_vars=[x], drift=[mu * x], diffusion=[[sigma * x]], time_var=t)
+    transformed = lamperti_transform(gbm)
+    y = sp.Symbol("Y_1")
+    assert transformed.x[0] == y
+    assert not transformed.a[0].has(x)
+    assert sp.simplify(transformed.a[0] - (mu / sigma - sigma / 2)) == 0
+    assert transformed.b[0, 0] == 1
+
+
+def test_lamperti_ou_drift_is_written_in_y():
+    x, t = sp.symbols("x t")
+    theta, mean, sigma = sp.symbols("theta m sigma", positive=True)
+    ou = SymbolicSDE(
+        state_vars=[x],
+        drift=[theta * (mean - x)],
+        diffusion=[[sigma]],
+        time_var=t,
+    )
+    transformed = lamperti_transform(ou)
+    y = sp.Symbol("Y_1")
+    expected = theta * (mean - sigma * y) / sigma
+    assert not transformed.a[0].has(x)
+    assert sp.simplify(transformed.a[0] - expected) == 0
+    assert transformed.b[0, 0] == 1
