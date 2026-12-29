@@ -27,6 +27,37 @@ def test_fractional_brownian_motion(test_grid):
     times, paths = fbm.simulate_paths(num_paths=3, steps=10)
     assert paths.shape == (3, 11, 1)
 
+
+def test_fractional_brownian_motion_variance_and_covariance():
+    grid = TimeGrid(start=0.0, end=1.0)
+    H = 0.7
+    fbm = FractionalBrownianMotion(H=H, grid=grid, seed=21)
+    times, paths = fbm.simulate_paths(num_paths=4000, steps=64)
+    terminal = paths[:, -1, 0]
+    assert abs(float(np.var(terminal, ddof=1)) - 1.0) < 0.08
+
+    # Cov(B_s, B_t) = 0.5 (s^{2H} + t^{2H} - |t-s|^{2H})
+    s_idx, t_idx = 32, 64
+    s, t = times[s_idx], times[t_idx]
+    sample_cov = float(np.cov(paths[:, s_idx, 0], paths[:, t_idx, 0], ddof=1)[0, 1])
+    expected_cov = 0.5 * (s ** (2 * H) + t ** (2 * H) - abs(t - s) ** (2 * H))
+    assert abs(sample_cov - expected_cov) < 0.08
+
+
+def test_fractional_brownian_motion_nonuniform_grid_uses_cholesky():
+    grid = TimeGrid(schedule=[0.0, 0.2, 0.5, 1.0])
+    fbm = FractionalBrownianMotion(H=0.6, grid=grid, seed=8)
+    times, paths = fbm.simulate_paths(num_paths=1500)
+    assert paths.shape == (1500, 4, 1)
+    assert abs(float(np.var(paths[:, -1, 0], ddof=1)) - 1.0) < 0.12
+
+
+def test_fractional_brownian_half_matches_brownian_variance():
+    grid = TimeGrid(start=0.0, end=1.0)
+    fbm = FractionalBrownianMotion(H=0.5, grid=grid, seed=4)
+    _, paths = fbm.simulate_paths(num_paths=4000, steps=50)
+    assert abs(float(np.var(paths[:, -1, 0], ddof=1)) - 1.0) < 0.08
+
 def test_gamma_process(test_grid):
     gp = GammaProcess(grid=test_grid, mu=1.0, nu=0.2)
     times, paths = gp.simulate_paths(num_paths=3, steps=10)

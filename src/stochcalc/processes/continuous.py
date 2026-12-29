@@ -1,4 +1,4 @@
-from typing import Tuple, Optional
+from typing import Optional, Tuple
 import numpy as np
 from .base import StochasticProcess
 from ..core.index import TimeGrid
@@ -101,21 +101,66 @@ class FractionalBrownianMotion(StochasticProcess):
         two_h = 2.0 * self.H
         return 0.5 * (t**two_h + s**two_h - np.abs(t - s)**two_h)
 
+    @staticmethod
+    def _fgn_autocovariance(n_steps: int, H: float) -> np.ndarray:
+        k = np.arange(n_steps + 1, dtype=np.float64)
+        two_h = 2.0 * H
+        return 0.5 * ((k + 1.0)**two_h - 2.0 * k**two_h + np.abs(k - 1.0)**two_h)
+
+    def _davies_harte_increments(
+        self,
+        n_steps: int,
+        num_paths: int,
+        dt: float,
+    ) -> Optional[np.ndarray]:
+        """Exact uniform-grid fBM increments via Davies-Harte, or None on failure."""
+        gamma = self._fgn_autocovariance(n_steps, self.H)
+        circulant_size = 2 * n_steps
+        row = np.zeros(circulant_size, dtype=np.float64)
+        row[: n_steps + 1] = gamma
+        row[n_steps + 1 :] = gamma[n_steps - 1 : 0 : -1]
+        eigenvalues = np.fft.fft(row).real
+        if np.min(eigenvalues) < -1e-10:
+            return None
+        sqrt_eigenvalues = np.sqrt(np.maximum(eigenvalues, 0.0))
+
+        noise = np.zeros((num_paths, self.dims, circulant_size), dtype=np.complex128)
+        noise[:, :, 0] = self.rng.normal(size=(num_paths, self.dims))
+        noise[:, :, n_steps] = self.rng.normal(size=(num_paths, self.dims))
+        if n_steps > 1:
+            real = self.rng.normal(size=(num_paths, self.dims, n_steps - 1))
+            imag = self.rng.normal(size=(num_paths, self.dims, n_steps - 1))
+            noise[:, :, 1:n_steps] = (real + 1j * imag) / np.sqrt(2.0)
+            noise[:, :, n_steps + 1 :] = np.conjugate(noise[:, :, 1:n_steps][:, :, ::-1])
+
+        spectrum = sqrt_eigenvalues * noise
+        fgn = np.fft.ifft(spectrum, axis=-1).real * np.sqrt(circulant_size)
+        scale = dt ** self.H
+        return np.transpose(fgn[:, :, :n_steps], (0, 2, 1)) * scale
+
+    def _cholesky_paths(self, times: np.ndarray, num_paths: int) -> np.ndarray:
+        n_steps = len(times) - 1
+        cov = self._covariance_matrix(times[1:])
+        cov.flat[:: n_steps + 1] += 1e-12
+        chol = np.linalg.cholesky(cov)
+        z = self.rng.normal(size=(num_paths, n_steps, self.dims))
+        return np.einsum("ij,pjd->pid", chol, z)
+
     def sample_marginal(self, t: float, num_paths: int) -> np.ndarray:
         std = np.sqrt(t**(2.0 * self.H))
         return self.rng.normal(0.0, std, size=(num_paths, self.dims))
 
     def simulate_paths(self, num_paths: int, steps: Optional[int] = None) -> Tuple[np.ndarray, np.ndarray]:
-        times, _ = self.grid.generate_steps(steps)
+        times, dts = self.grid.generate_steps(steps)
         n_steps = len(times) - 1
 
         paths = np.zeros((num_paths, n_steps + 1, self.dims))
-        active_times = times[1:]
-        cov = self._covariance_matrix(active_times)
-        cov.flat[:: n_steps + 1] += 1e-12
-        chol = np.linalg.cholesky(cov)
+        uniform = np.allclose(dts, dts[0])
+        if uniform:
+            increments = self._davies_harte_increments(n_steps, num_paths, float(dts[0]))
+            if increments is not None:
+                paths[:, 1:, :] = np.cumsum(increments, axis=1)
+                return times, paths
 
-        z = self.rng.normal(size=(num_paths, n_steps, self.dims))
-        paths[:, 1:, :] = np.einsum("ij,pjd->pid", chol, z)
-
+        paths[:, 1:, :] = self._cholesky_paths(times, num_paths)
         return times, paths
