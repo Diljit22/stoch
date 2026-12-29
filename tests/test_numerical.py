@@ -11,7 +11,7 @@ def custom_sde():
     return SDE(drift=drift, diffusion=diff, x0=np.array([0.05]), grid=grid)
 
 def test_euler_maruyama_boundaries(custom_sde):
-    solver = SDESolver(custom_sde)
+    solver = SDESolver(custom_sde, seed=1)
     
     # Test Reflective boundary
     _, paths_reflect = solver.euler_maruyama(num_paths=10, steps=10, boundary="reflect")
