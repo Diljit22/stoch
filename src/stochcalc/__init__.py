@@ -5,7 +5,6 @@ from .processes.continuous import BrownianMotion, GeometricBrownianMotion, Fract
 from .processes.jump import GammaProcess, VarianceGammaProcess, CompoundPoissonProcess, MertonJumpDiffusion
 from .numerical.sde import SDE
 from .numerical.solvers import SDESolver
-from .numerical.gpu import TorchSDESolver
 from .symbolic.sde import SymbolicSDE
 from .symbolic.calculus import (
     symbolic_ito,
@@ -56,3 +55,10 @@ __all__ = [
     "MalliavinGreeks",
     "FourierCOS",
 ]
+
+
+def __getattr__(name: str):
+    if name == "TorchSDESolver":
+        from .numerical.gpu import TorchSDESolver
+        return TorchSDESolver
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
