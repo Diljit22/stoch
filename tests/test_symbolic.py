@@ -3,7 +3,8 @@ import sympy as sp
 from stochcalc import (
     SymbolicSDE, symbolic_ito, infinitesimal_generator, 
     quadratic_covariation, stochastic_product_rule, 
-    stratonovich_to_ito, ito_to_stratonovich, girsanov_density_process
+    stratonovich_to_ito, ito_to_stratonovich, girsanov_density_process,
+    doleans_dade_exponential,
 )
 
 @pytest.fixture
@@ -57,3 +58,33 @@ def test_girsanov_density(geometric_sde):
     Z = sp.Symbol('Z')
     assert density_sde.a[0] == 0
     assert density_sde.b[0, 0] == -Z * theta
+
+
+def test_doleans_dade_brownian_motion_is_driftless():
+    x, t = sp.symbols("x t")
+    bm = SymbolicSDE(state_vars=[x], drift=[0], diffusion=[[1]], time_var=t)
+    system = doleans_dade_exponential(bm)
+    y = sp.Symbol("Y_1")
+
+    assert list(system.x) == [x, y]
+    # dX = dW, dY = Y dW. The stochastic exponential of BM is driftless.
+    assert system.a[0] == 0
+    assert system.b[0, 0] == 1
+    assert system.a[1] == 0
+    assert sp.simplify(system.b[1, 0] - y) == 0
+
+    ordinary = symbolic_ito(sp.exp(x), [x], bm)
+    assert sp.simplify(ordinary.a[0] - sp.Rational(1, 2) * sp.exp(x)) == 0
+
+
+def test_doleans_dade_gbm_keeps_closed_coefficients(geometric_sde):
+    system = doleans_dade_exponential(geometric_sde)
+    x = sp.Symbol("x")
+    y = sp.Symbol("Y_1")
+    mu, sigma = sp.symbols("mu sigma")
+
+    assert list(system.x) == [x, y]
+    assert sp.simplify(system.a[0] - mu * x) == 0
+    assert sp.simplify(system.a[1] - y * mu * x) == 0
+    assert sp.simplify(system.b[1, 0] - y * sigma * x) == 0
+    assert not system.a[1].has(y) or system.a[1].has(x)

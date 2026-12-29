@@ -73,18 +73,26 @@ def stochastic_product_rule(sde: SymbolicSDE, idx_i: int, idx_j: int) -> Symboli
     return symbolic_ito(product_expr, list(sde.x), sde)
 
 def doleans_dade_exponential(sde: SymbolicSDE) -> SymbolicSDE:
+    """Componentwise stochastic exponential Y_i = E(X_i).
+
+    The returned system keeps the original state X and adds Y, with
+    ``dY_i = Y_i dX_i``. For Brownian motion this is ``dY = Y dW``,
+    the SDE of ``exp(W_t - t/2)``. The ordinary exponential ``exp(W_t)``
+    has an extra ``(1/2) Y dt`` term and is ``symbolic_ito(exp(x), ...)``.
+    """
     y_vars = [sp.Symbol(f"Y_{i+1}") for i in range(sde.dims)]
-    new_drift = []
-    new_diffusion = []
-    
+    new_drift = [sde.a[i] for i in range(sde.dims)]
+    new_diffusion = [[sde.b[i, j] for j in range(sde.noise_dims)] for i in range(sde.dims)]
+
     for i in range(sde.dims):
         y_i = y_vars[i]
         new_drift.append(sp.simplify(y_i * sde.a[i]))
-        new_row = [sp.simplify(y_i * sde.b[i, j]) for j in range(sde.noise_dims)]
-        new_diffusion.append(new_row)
-        
+        new_diffusion.append(
+            [sp.simplify(y_i * sde.b[i, j]) for j in range(sde.noise_dims)]
+        )
+
     return SymbolicSDE(
-        state_vars=y_vars,
+        state_vars=list(sde.x) + y_vars,
         drift=new_drift,
         diffusion=new_diffusion,
         time_var=sde.t,
