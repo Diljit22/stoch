@@ -152,6 +152,22 @@ class SDESolver:
 
         return times, paths
 
+    @staticmethod
+    def brownian_bridge_split(
+        dw: np.ndarray,
+        dt: float,
+        z: np.ndarray,
+    ) -> Tuple[np.ndarray, np.ndarray]:
+        """Split a Brownian increment with a Brownian bridge.
+
+        Given ``dw = W(t+dt) - W(t)``, the left increment over ``dt/2`` is
+        ``dw/2 + sqrt(dt/4) * Z``. The right increment is the remainder, so
+        the two halves sum to ``dw``.
+        """
+        dw_left = 0.5 * dw + np.sqrt(dt / 4.0) * z
+        dw_right = dw - dw_left
+        return dw_left, dw_right
+
     def adaptive_solve(
         self,
         num_paths: int,
@@ -161,30 +177,30 @@ class SDESolver:
         boundary: Optional[str] = None,
         seed: Optional[int] = None,
     ) -> Tuple[np.ndarray, np.ndarray]:
-        """Adaptive Euler/Platen stepper.
+        """Adaptive Euler/Platen stepper with Brownian-bridge refinement.
 
-        A candidate step draws one standard normal vector ``Z``. The Brownian
-        increment is ``Z * sqrt(dt)``. If the step is rejected, the same ``Z``
-        is reused with the halved step size so rejection does not resample the
-        Wiener path.
+        A free candidate step draws ``dW ~ N(0, dt I)``. If the step is
+        rejected, that increment is split by a Brownian bridge and the two
+        half-steps are retried. The halves sum to the rejected increment, so
+        the Wiener path stays consistent under refinement.
         """
         self._maybe_reseed(seed)
         t0 = self.sde.grid.start
         te = self.sde.grid.end
         t = t0
-        dt = dt_max
+        free_dt = dt_max
 
         times: List[float] = [t]
         paths: List[np.ndarray] = [np.repeat(self.sde.x0[np.newaxis, :], num_paths, axis=0)]
-        pending_z: Optional[np.ndarray] = None
+        constrained: List[Tuple[float, np.ndarray]] = []
 
-        while t < te:
-            if t + dt > te:
-                dt = te - t
-
-            if pending_z is None:
-                pending_z = self.rng.normal(size=(num_paths, self.sde.noise_dims))
-            dw = pending_z * np.sqrt(dt)
+        while t < te - 1e-15:
+            if constrained:
+                dt, dw = constrained.pop(0)
+            else:
+                dt = min(free_dt, te - t)
+                z = self.rng.normal(size=(num_paths, self.sde.noise_dims))
+                dw = z * np.sqrt(dt)
 
             x = paths[-1]
             drift = self.sde.drift(t, x)
@@ -192,9 +208,10 @@ class SDESolver:
 
             x_em = x + drift * dt + diffusion * dw
 
-            x_support = x + drift * dt + diffusion * np.sqrt(dt)
+            sqrt_dt = np.sqrt(dt)
+            x_support = x + drift * dt + diffusion * sqrt_dt
             b_support = self.sde.diffusion(t, x_support)
-            corr = (0.5 / np.sqrt(dt)) * (b_support - diffusion) * (dw**2 - dt)
+            corr = (0.5 / sqrt_dt) * (b_support - diffusion) * (dw**2 - dt)
             x_rk = x + drift * dt + diffusion * dw + corr
 
             error = np.linalg.norm(x_rk - x_em, axis=1)
@@ -204,11 +221,14 @@ class SDESolver:
                 t += dt
                 times.append(t)
                 paths.append(self._apply_boundary(x_rk, boundary, paths[-1]))
-                pending_z = None
-
-                factor = 0.85 * (tol / (max_error + 1e-16))**0.25
-                dt = np.clip(dt * factor, dt_min, dt_max)
+                if not constrained:
+                    factor = 0.85 * (tol / (max_error + 1e-16))**0.25
+                    free_dt = float(np.clip(dt * factor, dt_min, dt_max))
             else:
-                dt = max(dt * 0.5, dt_min)
+                z_bridge = self.rng.normal(size=(num_paths, self.sde.noise_dims))
+                dw_left, dw_right = self.brownian_bridge_split(dw, dt, z_bridge)
+                half = 0.5 * dt
+                constrained = [(half, dw_left), (half, dw_right)] + constrained
 
+        times[-1] = te
         return np.array(times), np.swapaxes(np.array(paths), 0, 1)

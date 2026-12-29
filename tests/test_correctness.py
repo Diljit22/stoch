@@ -90,46 +90,50 @@ def test_euler_maruyama_ornstein_uhlenbeck_finite_shape():
     assert np.isfinite(paths).all()
 
 
-def test_rejected_adaptive_step_reuses_brownian_increment():
-    grid = TimeGrid(start=0.0, end=1.0)
+def test_brownian_bridge_split_preserves_coarse_increment():
+    dw = np.array([[0.4, -0.2], [0.1, 0.3]])
+    z = np.array([[1.0, -0.5], [0.25, 0.75]])
+    left, right = SDESolver.brownian_bridge_split(dw, dt=0.2, z=z)
+    assert np.allclose(left + right, dw)
+    expected_left = 0.5 * dw + np.sqrt(0.2 / 4.0) * z
+    assert np.allclose(left, expected_left)
 
+
+def test_adaptive_solver_refines_rejected_steps_and_keeps_bm_variance():
+    grid = TimeGrid(start=0.0, end=1.0)
     drift_calls = {"n": 0}
 
     def drift(t, x):
         drift_calls["n"] += 1
-        return 0.4 * x
+        return np.zeros_like(x)
 
     def diffusion(t, x):
-        return 0.9 * x
+        # State-dependent diffusion makes Euler and Platen disagree.
+        return 0.2 + 0.8 * np.abs(x)
 
-    sde = SDE(drift=drift, diffusion=diffusion, x0=np.array([1.0]), grid=grid)
-    solver = SDESolver(sde, seed=3)
-
-    class TrackingRNG:
-        def __init__(self, inner):
-            self.inner = inner
-            self.draws = []
-
-        def normal(self, *args, **kwargs):
-            z = self.inner.normal(*args, **kwargs)
-            self.draws.append(np.array(z, copy=True))
-            return z
-
-        def __getattr__(self, name):
-            return getattr(self.inner, name)
-
-    tracker = TrackingRNG(solver.rng)
-    solver.rng = tracker
-    draws = tracker.draws
-    times, paths = solver.adaptive_solve(
-        num_paths=8, tol=1e-8, dt_min=1e-4, dt_max=0.25
+    sde = SDE(drift=drift, diffusion=diffusion, x0=np.array([0.0]), grid=grid)
+    times, paths = SDESolver(sde, seed=3).adaptive_solve(
+        num_paths=400, tol=1e-5, dt_min=1e-4, dt_max=0.25
     )
 
     accepted_steps = len(times) - 1
-    assert paths.shape[0] == 8
+    assert paths.shape[0] == 400
     assert accepted_steps >= 1
     assert drift_calls["n"] > accepted_steps
-    assert len(draws) == accepted_steps
+    assert np.isfinite(paths).all()
+    assert abs(times[-1] - 1.0) < 1e-12
+
+    bm = SDE(
+        drift=lambda t, x: np.zeros_like(x),
+        diffusion=lambda t, x: np.ones_like(x),
+        x0=np.array([0.0]),
+        grid=grid,
+    )
+    _, bm_paths = SDESolver(bm, seed=11).adaptive_solve(
+        num_paths=3000, tol=1e-3, dt_min=1e-4, dt_max=0.1
+    )
+    variance = float(np.var(bm_paths[:, -1, 0], ddof=1))
+    assert abs(variance - 1.0) < 0.08
 
 
 def test_seed_makes_brownian_paths_reproducible():
