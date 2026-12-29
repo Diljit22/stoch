@@ -60,3 +60,34 @@ def test_adaptive_solve(custom_sde):
     assert len(times) > 1
     assert paths.shape[0] == 5
     assert paths.shape[1] == len(times)
+
+
+def test_scalar_x0_and_coefficient_shapes():
+    grid = TimeGrid(start=0.0, end=1.0)
+    sde = SDE(
+        drift=lambda t, x: -0.5,
+        diffusion=lambda t, x: 0.2,
+        x0=0.1,
+        grid=grid,
+    )
+    assert sde.dims == 1
+    assert sde.x0.shape == (1,)
+
+    times, paths = SDESolver(sde, seed=4).euler_maruyama(num_paths=16, steps=20)
+    assert times.shape == (21,)
+    assert paths.shape == (16, 21, 1)
+    assert np.isfinite(paths).all()
+    assert np.allclose(paths[:, 0, 0], 0.1)
+
+    _, milstein_paths = SDESolver(sde, seed=4).milstein(num_paths=8, steps=10)
+    assert milstein_paths.shape == (8, 11, 1)
+
+    vector_sde = SDE(
+        drift=lambda t, x: np.array([0.0, 0.1]),
+        diffusion=lambda t, x: np.array([0.2, 0.3]),
+        x0=np.array([1.0, -1.0]),
+        grid=grid,
+    )
+    _, vector_paths = SDESolver(vector_sde, seed=5).euler_maruyama(num_paths=6, steps=12)
+    assert vector_paths.shape == (6, 13, 2)
+    assert np.isfinite(vector_paths).all()

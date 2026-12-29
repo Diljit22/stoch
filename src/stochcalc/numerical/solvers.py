@@ -38,6 +38,46 @@ class SDESolver:
         if seed is not None:
             self.reseed(seed)
 
+    def _normalize_drift(self, value: np.ndarray, num_paths: int) -> np.ndarray:
+        arr = np.asarray(value, dtype=np.float64)
+        dims = self.sde.dims
+        if arr.shape == (num_paths, dims):
+            return arr
+        if arr.shape == ():
+            return np.full((num_paths, dims), float(arr))
+        if arr.shape == (dims,):
+            return np.broadcast_to(arr, (num_paths, dims)).astype(np.float64, copy=False)
+        if dims == 1 and arr.shape == (num_paths,):
+            return arr.reshape(num_paths, 1)
+        if dims == 1 and arr.shape == (num_paths, 1):
+            return arr
+        raise ValueError(
+            f"Drift must broadcast to shape ({num_paths}, {dims}), got {arr.shape}."
+        )
+
+    def _normalize_diffusion(self, value: np.ndarray, num_paths: int) -> np.ndarray:
+        arr = np.asarray(value, dtype=np.float64)
+        dims = self.sde.dims
+        noise = self.sde.noise_dims
+        if arr.shape == (num_paths, dims) and noise == dims:
+            return arr
+        if arr.shape == (num_paths, dims, noise):
+            return arr
+        if arr.shape == ():
+            if noise != dims:
+                raise ValueError("Scalar diffusion requires noise_dims == dims.")
+            return np.full((num_paths, dims), float(arr))
+        if arr.shape == (dims,) and noise == dims:
+            return np.broadcast_to(arr, (num_paths, dims)).astype(np.float64, copy=False)
+        if arr.shape == (dims, noise):
+            return np.broadcast_to(arr, (num_paths, dims, noise)).astype(np.float64, copy=False)
+        if dims == 1 and noise == 1 and arr.shape == (num_paths,):
+            return arr.reshape(num_paths, 1)
+        raise ValueError(
+            "Diffusion must broadcast to shape "
+            f"({num_paths}, {dims}) or ({num_paths}, {dims}, {noise}), got {arr.shape}."
+        )
+
     def euler_maruyama(
         self,
         num_paths: int,
@@ -60,8 +100,8 @@ class SDESolver:
             x = paths[:, n, :]
             dw = z[:, n, :] * sqrt_dts[n]
 
-            drift = self.sde.drift(t, x)
-            diffusion = self.sde.diffusion(t, x)
+            drift = self._normalize_drift(self.sde.drift(t, x), num_paths)
+            diffusion = self._normalize_diffusion(self.sde.diffusion(t, x), num_paths)
 
             if diffusion.ndim == 2:
                 x_next = x + drift * dt + diffusion * dw
@@ -98,15 +138,17 @@ class SDESolver:
             x = paths[:, n, :]
             dw = z[:, n, :] * sqrt_dts[n]
 
-            drift = self.sde.drift(t, x)
-            diffusion = self.sde.diffusion(t, x)
+            drift = self._normalize_drift(self.sde.drift(t, x), num_paths)
+            diffusion = self._normalize_diffusion(self.sde.diffusion(t, x), num_paths)
+            if diffusion.ndim != 2:
+                raise NotImplementedError("Milstein solver supports diagonal noise configurations.")
 
             db_dx = np.empty_like(diffusion)
             for i in range(self.sde.dims):
                 perturb = np.zeros_like(x)
                 perturb[:, i] = h
-                b_high = self.sde.diffusion(t, x + perturb)
-                b_low = self.sde.diffusion(t, x - perturb)
+                b_high = self._normalize_diffusion(self.sde.diffusion(t, x + perturb), num_paths)
+                b_low = self._normalize_diffusion(self.sde.diffusion(t, x - perturb), num_paths)
                 db_dx[:, i] = (b_high[:, i] - b_low[:, i]) / (2 * h)
 
             milstein_corr = 0.5 * diffusion * db_dx * (dw**2 - dt)
@@ -140,11 +182,11 @@ class SDESolver:
             x = paths[:, n, :]
             dw = z[:, n, :] * sqrt_dts[n]
 
-            drift = self.sde.drift(t, x)
-            diffusion = self.sde.diffusion(t, x)
+            drift = self._normalize_drift(self.sde.drift(t, x), num_paths)
+            diffusion = self._normalize_diffusion(self.sde.diffusion(t, x), num_paths)
 
             x_support = x + drift * dt + diffusion * sqrt_dts[n]
-            b_support = self.sde.diffusion(t, x_support)
+            b_support = self._normalize_diffusion(self.sde.diffusion(t, x_support), num_paths)
 
             platen_corr = (0.5 / sqrt_dts[n]) * (b_support - diffusion) * (dw**2 - dt)
             x_next = x + drift * dt + diffusion * dw + platen_corr
@@ -203,14 +245,14 @@ class SDESolver:
                 dw = z * np.sqrt(dt)
 
             x = paths[-1]
-            drift = self.sde.drift(t, x)
-            diffusion = self.sde.diffusion(t, x)
+            drift = self._normalize_drift(self.sde.drift(t, x), num_paths)
+            diffusion = self._normalize_diffusion(self.sde.diffusion(t, x), num_paths)
 
             x_em = x + drift * dt + diffusion * dw
 
             sqrt_dt = np.sqrt(dt)
             x_support = x + drift * dt + diffusion * sqrt_dt
-            b_support = self.sde.diffusion(t, x_support)
+            b_support = self._normalize_diffusion(self.sde.diffusion(t, x_support), num_paths)
             corr = (0.5 / sqrt_dt) * (b_support - diffusion) * (dw**2 - dt)
             x_rk = x + drift * dt + diffusion * dw + corr
 
