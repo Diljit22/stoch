@@ -38,6 +38,12 @@ class SDESolver:
         if seed is not None:
             self.reseed(seed)
 
+    @staticmethod
+    def _diffusion_increment(diffusion: np.ndarray, dw: np.ndarray) -> np.ndarray:
+        if diffusion.ndim == 2:
+            return diffusion * dw
+        return np.einsum("pdm,pm->pd", diffusion, dw)
+
     def _normalize_drift(self, value: np.ndarray, num_paths: int) -> np.ndarray:
         arr = np.asarray(value, dtype=np.float64)
         dims = self.sde.dims
@@ -103,10 +109,7 @@ class SDESolver:
             drift = self._normalize_drift(self.sde.drift(t, x), num_paths)
             diffusion = self._normalize_diffusion(self.sde.diffusion(t, x), num_paths)
 
-            if diffusion.ndim == 2:
-                x_next = x + drift * dt + diffusion * dw
-            else:
-                x_next = x + drift * dt + np.einsum("pdm,pm->pd", diffusion, dw)
+            x_next = x + drift * dt + self._diffusion_increment(diffusion, dw)
 
             paths[:, n + 1, :] = self._apply_boundary(x_next, boundary, paths[:, n, :])
 
@@ -248,27 +251,49 @@ class SDESolver:
             drift = self._normalize_drift(self.sde.drift(t, x), num_paths)
             diffusion = self._normalize_diffusion(self.sde.diffusion(t, x), num_paths)
 
-            x_em = x + drift * dt + diffusion * dw
+            x_em = x + drift * dt + self._diffusion_increment(diffusion, dw)
+            pending_split: Optional[Tuple[np.ndarray, np.ndarray]] = None
 
-            sqrt_dt = np.sqrt(dt)
-            x_support = x + drift * dt + diffusion * sqrt_dt
-            b_support = self._normalize_diffusion(self.sde.diffusion(t, x_support), num_paths)
-            corr = (0.5 / sqrt_dt) * (b_support - diffusion) * (dw**2 - dt)
-            x_rk = x + drift * dt + diffusion * dw + corr
+            if diffusion.ndim == 2 and self.sde.noise_dims == self.sde.dims:
+                sqrt_dt = np.sqrt(dt)
+                x_support = x + drift * dt + diffusion * sqrt_dt
+                b_support = self._normalize_diffusion(self.sde.diffusion(t, x_support), num_paths)
+                corr = (0.5 / sqrt_dt) * (b_support - diffusion) * (dw**2 - dt)
+                x_candidate = x_em + corr
+                error = np.linalg.norm(x_candidate - x_em, axis=1)
+            else:
+                # Matrix diffusion: Euler step-doubling on a Brownian bridge.
+                z_bridge = self.rng.normal(size=(num_paths, self.sde.noise_dims))
+                dw_left, dw_right = self.brownian_bridge_split(dw, dt, z_bridge)
+                pending_split = (dw_left, dw_right)
+                half = 0.5 * dt
+                x_mid = x + drift * half + self._diffusion_increment(diffusion, dw_left)
+                drift_mid = self._normalize_drift(self.sde.drift(t + half, x_mid), num_paths)
+                diffusion_mid = self._normalize_diffusion(
+                    self.sde.diffusion(t + half, x_mid), num_paths
+                )
+                x_candidate = (
+                    x_mid
+                    + drift_mid * half
+                    + self._diffusion_increment(diffusion_mid, dw_right)
+                )
+                error = np.linalg.norm(x_candidate - x_em, axis=1)
 
-            error = np.linalg.norm(x_rk - x_em, axis=1)
             max_error = np.max(error)
 
             if max_error <= tol or dt <= dt_min:
                 t += dt
                 times.append(t)
-                paths.append(self._apply_boundary(x_rk, boundary, paths[-1]))
+                paths.append(self._apply_boundary(x_candidate, boundary, paths[-1]))
                 if not constrained:
                     factor = 0.85 * (tol / (max_error + 1e-16))**0.25
                     free_dt = float(np.clip(dt * factor, dt_min, dt_max))
             else:
-                z_bridge = self.rng.normal(size=(num_paths, self.sde.noise_dims))
-                dw_left, dw_right = self.brownian_bridge_split(dw, dt, z_bridge)
+                if pending_split is None:
+                    z_bridge = self.rng.normal(size=(num_paths, self.sde.noise_dims))
+                    dw_left, dw_right = self.brownian_bridge_split(dw, dt, z_bridge)
+                else:
+                    dw_left, dw_right = pending_split
                 half = 0.5 * dt
                 constrained = [(half, dw_left), (half, dw_right)] + constrained
 

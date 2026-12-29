@@ -91,3 +91,32 @@ def test_scalar_x0_and_coefficient_shapes():
     _, vector_paths = SDESolver(vector_sde, seed=5).euler_maruyama(num_paths=6, steps=12)
     assert vector_paths.shape == (6, 13, 2)
     assert np.isfinite(vector_paths).all()
+
+
+def test_adaptive_solve_matrix_diffusion_correlated_brownian():
+    grid = TimeGrid(start=0.0, end=1.0)
+    rho = 0.5
+
+    def drift(t, x):
+        return np.zeros_like(x)
+
+    def diffusion(t, x):
+        out = np.zeros((x.shape[0], 2, 2))
+        out[:, 0, 0] = 1.0
+        out[:, 1, 0] = rho
+        out[:, 1, 1] = np.sqrt(1.0 - rho**2)
+        return out
+
+    sde = SDE(drift=drift, diffusion=diffusion, x0=np.array([0.0, 0.0]), grid=grid, noise_dims=2)
+    times, paths = SDESolver(sde, seed=12).adaptive_solve(
+        num_paths=2500, tol=1e-3, dt_min=1e-3, dt_max=0.1
+    )
+    assert paths.shape[0] == 2500
+    assert paths.shape[2] == 2
+    assert np.isfinite(paths).all()
+    assert abs(times[-1] - 1.0) < 1e-12
+    terminal = paths[:, -1, :]
+    assert abs(float(np.var(terminal[:, 0], ddof=1)) - 1.0) < 0.1
+    assert abs(float(np.var(terminal[:, 1], ddof=1)) - 1.0) < 0.1
+    corr = float(np.corrcoef(terminal[:, 0], terminal[:, 1])[0, 1])
+    assert abs(corr - rho) < 0.08
