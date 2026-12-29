@@ -14,7 +14,7 @@ It sits next to [optpricing](https://github.com/Diljit22/optpricing). This repos
 - **Time grids:** continuous intervals and discrete event schedules.
 - **Path simulators:** Brownian motion (with correlation), geometric Brownian motion, fractional Brownian motion, Gamma, Variance Gamma, compound Poisson, and Merton jump-diffusion. Continuous models and the Gaussian-jump models are vectorized over paths and steps.
 - **SDE solvers:** Euler-Maruyama, Milstein, and Platen RK 1.0. An adaptive stepper reuses the same Brownian increment when a candidate step is rejected.
-- **Boundary maps:** `boundary="reflect"` applies `abs()`. `boundary="absorb"` clips at zero.
+- **Boundary maps:** `boundary="reflect"` applies `abs()`. `boundary="absorb"` clips at zero and holds a hit path at zero.
 - **Symbolic calculus:** Ito's lemma, the infinitesimal generator, Ito-Stratonovich conversion, Girsanov transforms, Fokker-Planck, and Feynman-Kac.
 - **Optional GPU solver:** `TorchSDESolver` is available after `pip install 'stochcalc[gpu]'`.
 - **Small COS helper:** a Fang-Oosterlee expansion that takes the characteristic function and the cumulants from the caller. Use `optpricing` for pricing work.
@@ -25,7 +25,7 @@ Every simulator and solver accepts `seed=` so examples and tests are reproducibl
 
 ## Conventions
 
-**Reflecting and absorbing barriers.** Reflection is `np.abs(x)`. Absorption is a clip at zero: `np.maximum(x, 0.0)`. These maps keep a discretized path on the allowed side of the axis. First-passage times are a separate calculation.
+**Reflecting and absorbing barriers.** Reflection is `np.abs(x)`. Absorption clips at zero and then holds that coordinate at zero: once `x <= 0`, later steps stay at 0. First-passage times are a separate calculation.
 
 **Merton drift.** `mu` is the drift of the continuous part of `dS/S`.
 

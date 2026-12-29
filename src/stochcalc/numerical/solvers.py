@@ -15,18 +15,23 @@ class SDESolver:
         self.rng = make_rng(seed)
 
     @staticmethod
-    def _apply_boundary(x: np.ndarray, boundary: Optional[str]) -> np.ndarray:
+    def _apply_boundary(
+        x_next: np.ndarray,
+        boundary: Optional[str],
+        x_prev: Optional[np.ndarray] = None,
+    ) -> np.ndarray:
         if boundary is None:
-            return x
+            return x_next
         if boundary == "reflect":
             # Instantaneous reflection through 0 via abs().
-            return np.abs(x)
+            return np.abs(x_next)
         if boundary == "absorb":
-            # Paths that cross 0 are clipped to 0 and stay there only if the
-            # subsequent increment is non-positive; a later positive step can
-            # lift the path off the barrier. This is a clip, not a true
-            # absorbing Markov kernel.
-            return np.maximum(x, 0.0)
+            # Clip at zero, then keep any coordinate that has already hit 0
+            # frozen at 0 on later steps.
+            clipped = np.maximum(x_next, 0.0)
+            if x_prev is None:
+                return clipped
+            return np.where(x_prev <= 0.0, 0.0, clipped)
         raise ValueError("boundary must be None, 'reflect', or 'absorb'.")
 
     def _maybe_reseed(self, seed: Optional[int]) -> None:
@@ -63,7 +68,7 @@ class SDESolver:
             else:
                 x_next = x + drift * dt + np.einsum("pdm,pm->pd", diffusion, dw)
 
-            paths[:, n + 1, :] = self._apply_boundary(x_next, boundary)
+            paths[:, n + 1, :] = self._apply_boundary(x_next, boundary, paths[:, n, :])
 
         return times, paths
 
@@ -106,7 +111,7 @@ class SDESolver:
 
             milstein_corr = 0.5 * diffusion * db_dx * (dw**2 - dt)
             x_next = x + drift * dt + diffusion * dw + milstein_corr
-            paths[:, n + 1, :] = self._apply_boundary(x_next, boundary)
+            paths[:, n + 1, :] = self._apply_boundary(x_next, boundary, x)
 
         return times, paths
 
@@ -143,7 +148,7 @@ class SDESolver:
 
             platen_corr = (0.5 / sqrt_dts[n]) * (b_support - diffusion) * (dw**2 - dt)
             x_next = x + drift * dt + diffusion * dw + platen_corr
-            paths[:, n + 1, :] = self._apply_boundary(x_next, boundary)
+            paths[:, n + 1, :] = self._apply_boundary(x_next, boundary, x)
 
         return times, paths
 
@@ -198,7 +203,7 @@ class SDESolver:
             if max_error <= tol or dt <= dt_min:
                 t += dt
                 times.append(t)
-                paths.append(self._apply_boundary(x_rk, boundary))
+                paths.append(self._apply_boundary(x_rk, boundary, paths[-1]))
                 pending_z = None
 
                 factor = 0.85 * (tol / (max_error + 1e-16))**0.25
