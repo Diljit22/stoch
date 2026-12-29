@@ -12,10 +12,10 @@ It sits next to [optpricing](https://github.com/Diljit22/optpricing). This repos
 ## Features
 
 - **Time grids:** continuous intervals and discrete event schedules.
-- **Path simulators:** Brownian motion (with correlation), geometric Brownian motion, fractional Brownian motion, Gamma, Variance Gamma, compound Poisson, and Merton jump-diffusion. Continuous models and the Gaussian-jump models are vectorized over paths and steps.
+- **Path simulators:** Brownian motion (with correlation), geometric Brownian motion, fractional Brownian motion, Gamma, Variance Gamma, compound Poisson, and Merton jump-diffusion. Uniform-grid fractional Brownian motion uses Davies-Harte; non-uniform grids use Cholesky. Continuous models and the Gaussian-jump models are vectorized over paths and steps.
 - **SDE solvers:** Euler-Maruyama, Milstein, and Platen RK 1.0. An adaptive stepper refines a rejected Brownian increment with a Brownian bridge.
 - **Boundary maps:** `boundary="reflect"` applies `abs()`. `boundary="absorb"` clips at zero and holds a hit path at zero.
-- **Symbolic calculus:** Ito's lemma, the infinitesimal generator, Ito-Stratonovich conversion, Girsanov transforms, Fokker-Planck, and Feynman-Kac.
+- **Symbolic calculus:** Ito's lemma, the infinitesimal generator, Ito-Stratonovich conversion, Girsanov transforms, the Doléans-Dade exponential, Lamperti transforms, Fokker-Planck, and Feynman-Kac. The Doléans-Dade map returns the closed system `(X, Y)` with `dY = Y dX`. Lamperti rewrites the transformed drift in the new state `Y`.
 - **Optional GPU solver:** `TorchSDESolver` is available after `pip install 'stochcalc[gpu]'`.
 - **Small COS helper:** a Fang-Oosterlee expansion that takes the characteristic function and the cumulants from the caller. Use `optpricing` for pricing work.
 
@@ -165,7 +165,7 @@ pip install -e ".[dev]"
 pytest
 ```
 
-The suite checks Brownian variance, the GBM terminal mean, Ito and Stratonovich identities, the Black-Scholes COS call `10.45058`, Euler-Maruyama on Ornstein-Uhlenbeck, Brownian-bridge refinement of a rejected adaptive increment, and that the README examples print the lines above.
+The suite checks Brownian variance, the GBM terminal mean, Ito and Stratonovich identities, Doléans-Dade and Lamperti identities, the Black-Scholes COS call `10.45058`, Euler-Maruyama on Ornstein-Uhlenbeck, Milstein strong error on GBM, fractional Brownian motion moments, Brownian-bridge refinement of a rejected adaptive increment, and that the README examples print the lines above.
 
 ---
 
